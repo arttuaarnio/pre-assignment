@@ -22,7 +22,14 @@ app = FastAPI(title="Room Reservation API")
     "/rooms/{room_id}/reservations",
     response_model=Reservation,
     responses={
-        400: {"model": ErrorResponse},
+        400: {
+            "model": ErrorResponse,
+            "description": "Invalid reservation (e.g. starts in the past or fails validation).",
+        },
+        409: {
+            "model": ErrorResponse,
+            "description": "Reservation overlaps with an existing reservation.",
+        },
     },
 )
 def create_reservation(
@@ -38,14 +45,17 @@ def create_reservation(
     except ReservationInPastError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except ReservationOverlapError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc))
 
 
 @app.delete(
     "/rooms/{room_id}/reservations/{reservation_id}",
     status_code=204,
     responses={
-        404: {"model": ErrorResponse},
+        404: {
+            "model": ErrorResponse,
+            "description": "Reservation not found for the given room and id.",
+        },
     },
 )
 def delete_reservation(
@@ -65,6 +75,11 @@ def delete_reservation(
 @app.get(
     "/rooms/{room_id}/reservations",
     response_model=List[Reservation],
+    responses={
+        200: {
+            "description": "List of reservations for the given room (can be empty).",
+        },
+    },
 )
 def list_reservations(
     room_id: str = Path(..., description="Huoneen tunniste"),
