@@ -1,4 +1,4 @@
-# Prompti 1 (Cursor)
+# Prompti 1 (Vaihe 1)
 
 Olet senior-tasoinen ohjelmistokehittäjä ja tehtävänäsi on toteuttaa yksinkertaisen, mutta toimiva REST-API.
 Tavoitteena EI ole täydellinen arkkitehtuuri, vaan selkeä ja ajettava perusratkaisu.
@@ -60,7 +60,7 @@ Olen toteuttanut sinulle ajettavan FastAPI-sovelluksen, joka täyttää pyytäm�
 
 Voit nyt asentaa riippuvuudet pip install -r requirements.txt ja käynnistää palvelun joko python main.py tai uvicorn main:app --reload, ja testata rajapintaa esim. Swaggerin kautta osoitteessa http://localhost:8000/docs.
 
-# Prompti 2 (Cursor)
+# Prompti 2 (Vaihe 1)
 Haluan myös asennusohjeet UNIX-pohjaisille järjestelmille eli macOS/Linux
 
 ## Vastaus
@@ -78,7 +78,7 @@ Olen päivittänyt README.md-tiedoston ja lisännyt erillisen "Asennus (macOS / 
 
 Swagger-dokumentaatio löytyy kuten aiemmin osoitteesta http://localhost:8000/docs.
 
-# Prompti 3 (Cursor)
+# Prompti 3 (Vaihe 1)
 
 Huoneen varaaminen ei onnistunut, saimme tällaisen virheilmoituksen:
 
@@ -145,3 +145,114 @@ Miten jatkaa?
 3. Kokeile samaa huoneen varausta uudelleen (esim. Swaggerin POST /rooms/{room_id}/reservations kautta).
 
 Nyt varauksen pitäisi mennä läpi (tai antaa vain odotettuja business-virheitä, ei enää TypeError-poikkeusta).
+
+# Prompti 4 (Vaihe 2)
+Haluan, että business-logiikka refaktoroidaan näiden ohjeiden mukaisesti:
+
+1. Kaikki business-logiikka liittyen varauksen luontiin, listaukseen ja poistoon siirretään uuteen tiedostoon services.py.
+   - Liiketoimintalogiikka sisältää:
+     * Varausten päällekkäisyyksien tarkistamisen
+     * Määräaikojen validoinnin (alkuaika ennen loppua, ei menneisyyteen)
+     * ID:n generoinnin
+     * Tallennuksen muistissa
+   - services.py:n funktiot:
+     * create_reservation_for_room(room_id: str, payload: ReservationCreate) -> Reservation
+     * list_reservations_for_room(room_id: str) -> List[Reservation]
+     * delete_reservation_for_room(room_id: str, reservation_id: int) -> None
+
+2. main.py säilyy endpointtien ja FastAPI-appin tiedostona:
+   - POST /rooms/{room_id}/reservations kutsuu create_reservation_for_room
+   - GET /rooms/{room_id}/reservations kutsuu list_reservations_for_room
+   - DELETE /rooms/{room_id}/reservations/{reservation_id} kutsuu delete_reservation_for_room
+   - main.py:ssä ei ole enää liiketoimintalogiikkaa, vain endpointit ja rajapintatasolla käsitellään HTTPExceptionit
+
+3. Älä muuta tiedostojen nimeämisiä, in-memory-tallennusta tai malleja vaan keskity liiketoimintalogiikan siirtoon service.py-tiedostoon.
+
+Tee valmis refaktoroitu koodi **services.py** ja **päivitetty main.py**, niin että kaikki toimii samalla tavalla kuin alkuperäisessä main.py:ssä.
+
+## Vastaus
+
+Aion siirtää kaiken varauslogiikan uuteen services.py-tiedostoon (mallit, in-memory-tallennus, validaatiot) ja yksinkertaistaa main.py kutsumaan näitä funktioita ja kääntämään domain-virheet HTTP-statuksiksi.
+
+Mitä tein
+Olen nyt refaktoroinut koodin ohjeidesi mukaisesti kahteen kerrokseen: services.py (business-logiikka) ja päivitetty main.py (HTTP-rajapinta).
+
+services.py – kaikki liiketoimintalogiikka
+
+Uusi services.py sisältää:
+
+- Mallit (samalla rakenteella kuin ennen):
+    - ReservationCreate
+    - Reservation (perii ReservationCreate, lisää id ja room_id)
+    - ErrorResponse
+
+- In-memory-tallennus ja ID-generaattori:
+    - reservations_by_room: Dict[str, List[Reservation]]
+    - next_reservation_id: int
+- Aika- ja päällekkäisyyslogiikka:
+    - get_now_utc() – timezone-tietoinen UTC-aika
+    - ensure_utc(dt) – normalisoi kaikki ajat UTC:hen
+    - reservations_overlap(...) – tarkistaa päällekkäisyyden
+- Domain-poikkeukset (ei HTTP-riippuvuutta):
+    - ReservationInPastError
+    - ReservationOverlapError
+    - ReservationNotFoundError
+- Pyydetyt palvelufunktiot:
+    - create_reservation_for_room(room_id: str, payload: ReservationCreate) -> Reservation
+        - Validoi ettei alku ole menneisyydessä
+        - Validoi päällekkäisyydet
+        - Generoi ID:n ja tallentaa reservations_by_room-rakenteeseen
+    - list_reservations_for_room(room_id: str) -> List[Reservation]
+        - Palauttaa huoneen varaukset (tai tyhjän listan)
+    - delete_reservation_for_room(room_id: str, reservation_id: int) -> None
+        - Poistaa varauksen tai heittää ReservationNotFoundError
+
+Päivitetty main.py – vain endpointit ja HTTPExceptionit
+
+main.py on nyt puhdas rajapintakerros:
+- Importit:
+
+```bash
+from typing import List
+from fastapi import FastAPI, HTTPException, Path
+
+from services import (    
+    ErrorResponse,    
+    Reservation,    
+    ReservationCreate,    
+    ReservationInPastError,    
+    ReservationNotFoundError,    
+    ReservationOverlapError,    
+    create_reservation_for_room,
+    delete_reservation_for_room,    
+    list_reservations_for_room,)
+
+```
+- app ja endpointit (business-logiikka siirretty pois)
+1. POST /rooms/{room_id}/reservations
+    - Kutsuu create_reservation_for_room
+    - Kääntää domain-poikkeukset HTTP-virheiksi:
+```bash
+try:
+    return create_reservation_for_room(room_id=room_id, payload=payload)
+except ReservationInPastError as exc:
+    raise HTTPException(status_code=400, detail=str(exc))
+except ReservationOverlapError as exc:
+    raise HTTPException(status_code=400, detail=str(exc))
+```
+2. DELETE /rooms/{room_id}/reservations/{reservation_id}
+- Kutsuu delete_reservation_for_room
+- Mapppaa ReservationNotFoundError → 404:
+```bash
+try:
+    delete_reservation_for_room(room_id=room_id, reservation_id=reservation_id)
+except ReservationNotFoundError as exc:
+    raise HTTPException(status_code=404, detail=str(exc))
+```
+
+3. GET /rooms/{room_id}/reservations
+- Kutsuu suoraan list_reservations_for_room:
+```bash
+return list_reservations_for_room(room_id=room_id)
+```
+4. Health-check ja ```if __name__ == "__main__" ```-osio ovat ennallaan.
