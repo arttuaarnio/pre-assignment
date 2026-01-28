@@ -15,12 +15,18 @@ from services import (
 )
 
 
+# Tämä moduuli vastaa HTTP-rajapinnasta (FastAPI-endpointit) ja virheiden
+# muuntamisesta sopiviksi HTTP-statuksiksi. Varsinainen liiketoimintalogiikka
+# ja in-memory-tallennus on kapseloitu services.py-tiedostoon.
 app = FastAPI(title="Room Reservation API")
 
 
 @app.post(
     "/rooms/{room_id}/reservations",
     response_model=Reservation,
+    # responses määrittelee dokumentaatiossa millaisia virhetilanteita endpointista
+    # voi tulla ulos. Varsinainen logiikka on services-kerroksessa, mutta tässä
+    # tehdään domain-poikkeuksista HTTP-statuksia.
     responses={
         400: {
             "model": ErrorResponse,
@@ -38,19 +44,26 @@ def create_reservation(
 ) -> Reservation:
     """
     Luo uuden varauksen annetulle huoneelle.
-    Varsinainen liiketoimintalogiikka on services.create_reservation_for_room-funktiossa.
+
+    Tässä endpointissa ei ole varsinaista liiketoimintalogiikkaa, vaan se välittää
+    kutsun services-kerrokselle. Mahdolliset domain-poikkeukset muunnetaan
+    tarkoituksenmukaisiksi HTTP-statuksiksi (400 / 409).
     """
     try:
         return create_reservation_for_room(room_id=room_id, payload=payload)
     except ReservationInPastError as exc:
+        # Menneisyyteen tehty varaus on virheellinen syöte -> 400 Bad Request
         raise HTTPException(status_code=400, detail=str(exc))
     except ReservationOverlapError as exc:
+        # Päällekkäinen varaus saman huoneen sisällä -> 409 Conflict
         raise HTTPException(status_code=409, detail=str(exc))
 
 
 @app.delete(
     "/rooms/{room_id}/reservations/{reservation_id}",
     status_code=204,
+    # 204 tarkoittaa, että poisto onnistui eikä vastausrunkoa palauteta.
+    # Jos varaus puuttuu, palautetaan 404 Not Found.
     responses={
         404: {
             "model": ErrorResponse,
@@ -64,7 +77,9 @@ def delete_reservation(
 ) -> None:
     """
     Poistaa varauksen annetusta huoneesta.
-    Varsinainen liiketoimintalogiikka on services.delete_reservation_for_room-funktiossa.
+
+    Endpoint huolehtii ainoastaan siitä, että domain-tasolla heitetty
+    ReservationNotFoundError muunnetaan HTTP 404 -statukseksi.
     """
     try:
         delete_reservation_for_room(room_id=room_id, reservation_id=reservation_id)
@@ -75,6 +90,8 @@ def delete_reservation(
 @app.get(
     "/rooms/{room_id}/reservations",
     response_model=List[Reservation],
+    # Palauttaa listan varauksista, joka voi olla myös tyhjä; tätä kuvataan
+    # responses-määrittelyllä dokumentaatiossa.
     responses={
         200: {
             "description": "List of reservations for the given room (can be empty).",
@@ -86,7 +103,9 @@ def list_reservations(
 ) -> List[Reservation]:
     """
     Listaa kaikki annetun huoneen varaukset.
-    Varsinainen liiketoimintalogiikka on services.list_reservations_for_room-funktiossa.
+
+    Tässä kerroksessa ei tehdä suodatuksia tai muuta logiikkaa, vaan välitetään
+    pyyntö sellaisenaan services-kerrokselle.
     """
     return list_reservations_for_room(room_id=room_id)
 
@@ -94,7 +113,8 @@ def list_reservations(
 @app.get("/")
 def health() -> dict:
     """
-    Yksinkertainen terveystarkistus.
+    Yksinkertainen terveystarkistus-endpoint, jota voidaan käyttää esim.
+    valvonta- tai käynnissäolotarkistuksiin.
     """
     return {"status": "ok"}
 

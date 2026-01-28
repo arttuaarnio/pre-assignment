@@ -11,4 +11,6 @@ class ReservationStore:
         self.next_id: int = 1
 
 
+# Jaettu yksittäinen instanssi, jota services-kerros käyttää kaikkien
+# varauksien tallentamiseen tämän prosessin elinkaaren ajan.
 store = ReservationStore()
