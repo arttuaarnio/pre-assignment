@@ -1,0 +1,13 @@
+# Python-virtuaaliympäristö
+.venv/
+venv/
+
+# Käännetyt pyc-tiedostot
+__pycache__/
+*.py[cod]
+
+# VS Code / IDE -tiedostot
+.vscode/
+.idea/
+
+
